@@ -56,7 +56,7 @@ namespace Loathing
         private readonly Collider[] clearanceHits = new Collider[32];
         private float standingHeight, cameraFov, pitch, verticalVelocity, slideTime, wallTime, vaultTime, landingDrop, stepTime;
         private int wallSide;
-        private bool sliding, wallRunning, vaulting, wasGrounded;
+        private bool sliding, wallRunning, vaulting, wasGrounded, slideQueuedInAir;
         private float FeetY => transform.position.y + controller.center.y - controller.height * 0.5f;
 
         private void Awake()
@@ -133,14 +133,11 @@ namespace Loathing
             Vector2 input = moveAction.ReadValue<Vector2>();
             Vector3 desiredDirection = Vector3.ClampMagnitude(transform.right * input.x + transform.forward * input.y, 1f);
             bool grounded = controller.isGrounded;
+            if (!grounded && slideAction.WasPressedThisFrame()) slideQueuedInAir = true;
+            if (!slideAction.IsPressed()) slideQueuedInAir = false;
             if (grounded)
             {
                 blockedWall = null;
-                if (!wasGrounded && !vaulting)
-                {
-                    landingDrop = landingCameraDrop;
-                    PlaySound(landingClip, 1f);
-                }
             }
 
             if (vaulting) UpdateVault(dt);
@@ -213,6 +210,15 @@ namespace Loathing
                         controller.Move((horizontalVelocity + Vector3.up * verticalVelocity) * dt);
                     }
                 }
+            }
+            bool landed = !wasGrounded && controller.isGrounded;
+            if (landed)
+            {
+                landingDrop = landingCameraDrop;
+                PlaySound(landingClip, 1f);
+                if (slideQueuedInAir && slideAction.IsPressed() && !sliding)
+                    SetSliding(true);
+                slideQueuedInAir = false;
             }
             wasGrounded = controller.isGrounded;
             UpdateFeedback(dt);
