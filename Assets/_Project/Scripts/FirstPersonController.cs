@@ -24,6 +24,8 @@ namespace Loathing
         [SerializeField, Min(0f)] private float slideFriction = 5f;
         [SerializeField, Min(0f)] private float slideSteering = 2f;
         [SerializeField, Min(0.1f)] private float minimumSlideSpeed = 4f;
+        [SerializeField, Min(0.1f)] private float crawlSpeed = 1.8f;
+        [SerializeField, Min(0f)] private float crawlAcceleration = 8f;
 
         [Header("Vault")]
         [SerializeField, Min(0.1f)] private float vaultReach = 1.2f;
@@ -31,6 +33,13 @@ namespace Loathing
         [SerializeField, Min(0.1f)] private float vaultDuration = 0.38f;
         [SerializeField, Min(0.1f)] private float vaultLandingDistance = 1.2f;
         [SerializeField, Min(0f)] private float vaultClearance = 0.1f;
+
+        [Header("Mantle")]
+        [SerializeField, Min(0.1f)] private float mantleReach = 1.2f;
+        [SerializeField, Min(0.1f)] private float mantleMinHeight = 1.2f;
+        [SerializeField, Min(0.1f)] private float mantleMaxHeight = 1.8f;
+        [SerializeField, Min(0.1f)] private float mantleDuration = 0.65f;
+        [SerializeField, Min(0f)] private float mantleClearance = 0.2f;
 
         [Header("Wall Run")]
         [SerializeField, Min(0.1f)] private float wallCheckDistance = 0.85f;
@@ -51,12 +60,14 @@ namespace Loathing
         private AudioSource movementAudio;
         private AudioClip stepClip, landingClip;
         private InputAction moveAction, lookAction, jumpAction, clickAction, sprintAction, slideAction;
-        private Vector3 horizontalVelocity, wallNormal, vaultStart, vaultEnd, standingCenter, cameraRestPosition;
+        private Vector3 horizontalVelocity, wallNormal, vaultStart, vaultEnd, mantleStart, mantleEnd,
+            standingCenter, cameraRestPosition;
         private Collider currentWall, blockedWall;
         private readonly Collider[] clearanceHits = new Collider[32];
-        private float standingHeight, cameraFov, pitch, verticalVelocity, slideTime, wallTime, vaultTime, landingDrop, stepTime;
+        private float standingHeight, cameraFov, pitch, verticalVelocity, slideTime, wallTime, vaultTime,
+            mantleTime, landingDrop, stepTime;
         private int wallSide;
-        private bool sliding, wallRunning, vaulting, wasGrounded, slideQueuedInAir;
+        private bool sliding, wallRunning, vaulting, mantling, wasGrounded, slideQueuedInAir;
         private float FeetY => transform.position.y + controller.center.y - controller.height * 0.5f;
 
         private void Awake()
@@ -140,17 +151,26 @@ namespace Loathing
                 blockedWall = null;
             }
 
-            if (vaulting) UpdateVault(dt);
+            if (mantling) UpdateMantle(dt);
+            else if (vaulting) UpdateVault(dt);
             else
             {
                 if (wallRunning && (grounded || wallTime >= wallRunDuration || !WallStillValid())) StopWallRun();
                 if (sliding)
                 {
                     slideTime += dt;
-                    horizontalVelocity = Vector3.MoveTowards(horizontalVelocity, Vector3.zero, slideFriction * dt);
-                    horizontalVelocity = Vector3.MoveTowards(horizontalVelocity,
-                        desiredDirection * horizontalVelocity.magnitude, slideSteering * dt);
-                    if ((slideTime >= slideDuration || horizontalVelocity.magnitude < 1f) && CanStand()) SetSliding(false);
+                    bool underCeiling = !CanStand();
+                    if (underCeiling && (slideTime >= slideDuration || horizontalVelocity.magnitude < 1f))
+                        horizontalVelocity = Vector3.MoveTowards(horizontalVelocity,
+                            desiredDirection * crawlSpeed, crawlAcceleration * dt);
+                    else
+                    {
+                        horizontalVelocity = Vector3.MoveTowards(horizontalVelocity, Vector3.zero, slideFriction * dt);
+                        horizontalVelocity = Vector3.MoveTowards(horizontalVelocity,
+                            desiredDirection * horizontalVelocity.magnitude, slideSteering * dt);
+                    }
+                    if (!underCeiling && (slideTime >= slideDuration || horizontalVelocity.magnitude < 1f))
+                        SetSliding(false);
                 }
                 else if (!wallRunning)
                 {
@@ -165,7 +185,8 @@ namespace Loathing
                 if (grounded)
                 {
                     if (verticalVelocity < 0f) verticalVelocity = -2f;
-                    if (!sliding && slideAction.WasPressedThisFrame() && horizontalVelocity.magnitude >= minimumSlideSpeed)
+                    if (!sliding && slideAction.WasPressedThisFrame()
+                        && (horizontalVelocity.magnitude >= minimumSlideSpeed || !CanStand() || CeilingAhead()))
                         SetSliding(true);
                 }
                 else if (!wallRunning && !sliding) TryStartWallRun();
@@ -181,8 +202,9 @@ namespace Loathing
                     }
                     else if (grounded)
                     {
-                        bool startedVault = !sliding && input.y > 0.25f && TryStartVault();
-                        if (!startedVault && (!sliding || CanStand()))
+                        bool startedTraversal = !sliding && input.y > 0.25f
+                            && (TryStartMantle() || TryStartVault());
+                        if (!startedTraversal && (!sliding || CanStand()))
                         {
                             if (sliding) SetSliding(false);
                             if (desiredDirection.sqrMagnitude > 0.01f)
@@ -193,7 +215,7 @@ namespace Loathing
                     }
                 }
 
-                if (!vaulting)
+                if (!vaulting && !mantling)
                 {
                     if (wallRunning)
                     {
@@ -241,6 +263,15 @@ namespace Loathing
             Vector3 bottom = new Vector3(transform.position.x, feet + radius, transform.position.z);
             Vector3 top = new Vector3(transform.position.x, feet + standingHeight - radius, transform.position.z);
             return CapsuleIsFree(bottom, top, radius);
+        }
+
+        private bool CeilingAhead()
+        {
+            Vector3 head = transform.position + standingCenter
+                + Vector3.up * (standingHeight * 0.5f - 0.15f);
+            return Physics.Raycast(head, transform.forward, out RaycastHit hit,
+                controller.radius + 0.7f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                && !hit.collider.transform.IsChildOf(transform);
         }
 
         private bool CapsuleIsFree(Vector3 bottom, Vector3 top, float radius)
@@ -302,6 +333,70 @@ namespace Loathing
             }
         }
 
+        private bool TryStartMantle()
+        {
+            Vector3 forward = transform.forward;
+            Vector3 origin = transform.position + Vector3.up
+                * (standingCenter.y - standingHeight * 0.5f + 0.75f);
+            if (!Physics.Raycast(origin, forward, out RaycastHit front, mantleReach,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                || front.collider.transform.IsChildOf(transform) || Mathf.Abs(front.normal.y) > 0.3f)
+                return false;
+
+            Vector3 topOrigin = front.point - front.normal * 0.08f
+                + Vector3.up * (mantleMaxHeight + mantleClearance);
+            if (!Physics.Raycast(topOrigin, Vector3.down, out RaycastHit top,
+                mantleMaxHeight + mantleClearance + 0.8f,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                || top.collider != front.collider || top.normal.y < 0.65f)
+                return false;
+            float rise = top.point.y - FeetY;
+            if (rise < mantleMinHeight || rise > mantleMaxHeight) return false;
+
+            Vector3 landing = front.point - front.normal * (controller.radius + 0.35f);
+            Vector3 supportOrigin = new Vector3(landing.x, top.point.y + 0.4f, landing.z);
+            if (!Physics.Raycast(supportOrigin, Vector3.down, out RaycastHit support, 0.6f,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                || support.collider != front.collider || support.normal.y < 0.65f)
+                return false;
+
+            Vector3 destination = new Vector3(landing.x,
+                support.point.y - standingCenter.y + standingHeight * 0.5f, landing.z);
+            float radius = controller.radius * 0.95f;
+            Vector3 bottom = destination + standingCenter + Vector3.down * (standingHeight * 0.5f - radius);
+            Vector3 capsuleTop = destination + standingCenter + Vector3.up * (standingHeight * 0.5f - radius);
+            if (!CapsuleIsFree(bottom, capsuleTop, radius)) return false;
+
+            mantleStart = transform.position;
+            mantleEnd = destination;
+            mantleTime = 0f;
+            mantling = true;
+            verticalVelocity = 0f;
+            return true;
+        }
+
+        private void UpdateMantle(float dt)
+        {
+            mantleTime += dt;
+            float progress = Mathf.Clamp01(mantleTime / mantleDuration);
+            Vector3 lifted = new Vector3(mantleStart.x, mantleEnd.y + mantleClearance, mantleStart.z);
+            Vector3 advanced = new Vector3(mantleEnd.x, lifted.y, mantleEnd.z);
+            Vector3 target;
+            if (progress < 0.45f)
+                target = Vector3.Lerp(mantleStart, lifted, Mathf.SmoothStep(0f, 1f, progress / 0.45f));
+            else if (progress < 0.8f)
+                target = Vector3.Lerp(lifted, advanced, Mathf.SmoothStep(0f, 1f, (progress - 0.45f) / 0.35f));
+            else
+                target = Vector3.Lerp(advanced, mantleEnd, Mathf.SmoothStep(0f, 1f, (progress - 0.8f) / 0.2f));
+
+            controller.Move(target - transform.position);
+            if ((target - transform.position).sqrMagnitude > 0.16f || progress >= 1f)
+            {
+                mantling = false;
+                verticalVelocity = -2f;
+            }
+        }
+
         private void TryStartWallRun()
         {
             if (horizontalVelocity.magnitude < minimumWallRunSpeed || verticalVelocity > 0.5f) return;
@@ -350,13 +445,16 @@ namespace Loathing
             {
                 float targetY = cameraRestPosition.y
                     - (sliding ? (standingHeight - controller.height) * 0.5f : 0f);
+                float mantleArc = mantling ? Mathf.Sin(mantleTime / mantleDuration * Mathf.PI) : 0f;
+                targetY += mantleArc * 0.08f;
                 landingDrop = Mathf.MoveTowards(landingDrop, 0f, dt * 0.55f);
                 float bob = wasGrounded && !sliding && speed > 1f
                     ? Mathf.Sin(Time.time * (9f + speed)) * Mathf.Min(speed / sprintSpeed, 1f) * 0.015f : 0f;
                 cameraPivot.localPosition = Vector3.Lerp(cameraPivot.localPosition,
                     new Vector3(cameraRestPosition.x, targetY + bob - landingDrop, cameraRestPosition.z), dt * 12f);
                 cameraPivot.localRotation = Quaternion.Slerp(cameraPivot.localRotation,
-                    Quaternion.Euler(pitch, 0f, wallRunning ? -wallSide * wallRunCameraTilt : 0f), dt * 10f);
+                    Quaternion.Euler(pitch + mantleArc * 6f, 0f,
+                        wallRunning ? wallSide * wallRunCameraTilt : 0f), dt * 10f);
             }
             if (playerCamera != null)
             {
@@ -364,7 +462,8 @@ namespace Loathing
                 playerCamera.fieldOfView = Mathf.Lerp(playerCamera.fieldOfView,
                     cameraFov + bonus * sprintFieldOfViewBonus, dt * 5f);
             }
-            if (!wasGrounded || sliding || vaulting || speed < 1f) { stepTime = 0f; return; }
+            if (!wasGrounded || sliding || vaulting || mantling || speed < 1f)
+            { stepTime = 0f; return; }
             stepTime += dt;
             if (stepTime >= Mathf.Lerp(0.52f, 0.32f, Mathf.Clamp01(speed / sprintSpeed)))
             {
