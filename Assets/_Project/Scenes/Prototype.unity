@@ -193,12 +193,34 @@ MonoBehaviour:
   m_EditorClassIdentifier:
   cameraPivot: {fileID: 330585546}
   moveSpeed: 5
+  sprintSpeed: 8
   lookSensitivity: 0.12
   gravity: -20
   jumpHeight: 1.5
   jumpForwardMultiplier: 1.2
-  groundAcceleration: 30
+  groundAcceleration: 22
+  groundDeceleration: 16
   airAcceleration: 3
+  slideHeight: 1.1
+  slideDuration: 0.85
+  slideFriction: 5
+  slideSteering: 2
+  minimumSlideSpeed: 4
+  vaultReach: 1.2
+  vaultMaxHeight: 1.1
+  vaultDuration: 0.38
+  vaultLandingDistance: 1.2
+  vaultClearance: 0.1
+  wallCheckDistance: 0.85
+  minimumWallRunSpeed: 5
+  wallRunDuration: 1.1
+  wallRunGravity: 2.5
+  wallStickSpeed: 1.5
+  wallJumpPush: 5
+  sprintFieldOfViewBonus: 5
+  wallRunCameraTilt: 5
+  landingCameraDrop: 0.09
+  movementSoundVolume: 0.08
 --- !u!1 &2001
 GameObject:
   m_ObjectHideFlags: 0
