@@ -8,7 +8,7 @@ namespace Loathing
         [SerializeField] private PlayerResources target;
         [SerializeField] private Transform attackOrigin;
         [SerializeField, Min(0.1f)] private float attackRange = 6f;
-        [SerializeField, Min(0.1f)] private float attackInterval = 1.5f;
+        [SerializeField, Min(0.1f)] private float attackInterval = 3f;
         [SerializeField, Min(1)] private int attackDamage = 8;
         [SerializeField, Min(1)] private int maxHealth = 100;
         [SerializeField] private Collider bodyHitbox;

@@ -9,8 +9,14 @@ namespace Loathing
         [SerializeField, Min(0.1f)] private float shotRange = 100f;
         [SerializeField, Min(1)] private int bodyDamage = 34;
         [SerializeField, Range(1f, 179f)] private float aimFieldOfView = 42f;
+        [SerializeField] private AudioClip shotSound;
+        [SerializeField] private AudioClip surfaceSound;
+        [SerializeField] private AudioClip enemyHitSound;
+        [SerializeField] private AudioClip enemyKilledSound;
+        [SerializeField] private ParticleSystem impactEffect;
 
         private PlayerResources resources;
+        private AudioSource weaponAudio;
         private bool aiming;
 
         public bool IsAiming => aiming && CanUseWeapon;
@@ -20,6 +26,11 @@ namespace Loathing
         private void Awake()
         {
             resources = GetComponent<PlayerResources>();
+            // Отдельный источник позволяет звукам боя и шагов звучать одновременно.
+            weaponAudio = gameObject.AddComponent<AudioSource>();
+            weaponAudio.playOnAwake = false;
+            weaponAudio.spatialBlend = 0f;
+            weaponAudio.volume = 0.6f;
         }
 
         private void OnDisable()
@@ -43,6 +54,7 @@ namespace Loathing
             if (!CanUseWeapon || camera == null || !resources.TrySpendAmmo())
                 return;
 
+            PlaySound(shotSound);
             Ray ray = camera.ViewportPointToRay(new Vector3(0.5f, 0.5f));
             RaycastHit[] hits = Physics.RaycastAll(camera.transform.position, ray.direction, shotRange,
                 Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide);
@@ -51,6 +63,7 @@ namespace Loathing
             float nearestDistance = float.PositiveInfinity;
             StationaryEnemy enemy = null;
             Collider hitbox = null;
+            RaycastHit nearestHit = default;
             foreach (RaycastHit hit in hits)
             {
                 Collider collider = hit.collider;
@@ -65,10 +78,29 @@ namespace Loathing
                 nearestDistance = hit.distance;
                 enemy = isEnemyHitbox ? candidate : null;
                 hitbox = collider;
+                nearestHit = hit;
             }
 
             if (enemy != null)
+            {
                 enemy.TakeHit(hitbox, bodyDamage, resources);
+                PlaySound(enemy.Health == 0 ? enemyKilledSound : enemyHitSound);
+            }
+            else if (hitbox != null)
+            {
+                PlaySound(surfaceSound);
+            }
+
+            // Эффект живёт отдельно от врага и завершится даже после его отключения.
+            if (hitbox != null && impactEffect != null)
+                Instantiate(impactEffect, nearestHit.point + nearestHit.normal * 0.02f,
+                    Quaternion.LookRotation(nearestHit.normal));
+        }
+
+        private void PlaySound(AudioClip clip)
+        {
+            if (clip != null)
+                weaponAudio.PlayOneShot(clip);
         }
 
         private void OnGUI()
