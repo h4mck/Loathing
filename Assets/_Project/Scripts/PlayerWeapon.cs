@@ -68,7 +68,7 @@ namespace Loathing
             }
 
             if (enemy != null)
-                enemy.TakeHit(hitbox, bodyDamage);
+                enemy.TakeHit(hitbox, bodyDamage, resources);
         }
 
         private void OnGUI()

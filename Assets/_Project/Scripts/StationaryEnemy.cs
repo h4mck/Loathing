@@ -28,7 +28,7 @@ namespace Loathing
             return hitbox != null && (hitbox == bodyHitbox || hitbox == headHitbox);
         }
 
-        public void TakeHit(Collider hitbox, int bodyDamage)
+        public void TakeHit(Collider hitbox, int bodyDamage, PlayerResources attacker = null)
         {
             if (Health == 0 || !IsHitbox(hitbox))
                 return;
@@ -36,7 +36,12 @@ namespace Loathing
             // Точное попадание в голову сразу устраняет этого противника.
             Health = hitbox == headHitbox ? 0 : Mathf.Max(0, Health - bodyDamage);
             if (Health == 0)
+            {
+                // Сначала фиксируем устранение. Повторный TakeHit завершится в начале метода.
                 gameObject.SetActive(false);
+                if (attacker != null)
+                    attacker.GrantEliminationReward();
+            }
         }
 
         private void Update()

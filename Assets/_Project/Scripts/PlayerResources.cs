@@ -55,6 +55,14 @@ namespace Loathing
             return true;
         }
 
+        public void GrantEliminationReward()
+        {
+            // Выбор награды за устранение находится здесь. Сюда подключается условие агрессии.
+            const int healthReward = 3;
+            const int ammoReward = 2;
+            RestoreResources(healthReward, ammoReward);
+        }
+
         public void RestoreResources(int healthAmount, int ammoAmount)
         {
             if (IsDefeated)
