@@ -57,9 +57,11 @@ namespace Loathing
 
         private CharacterController controller;
         private Camera playerCamera;
+        private PlayerWeapon weapon;
         private AudioSource movementAudio;
         private AudioClip stepClip, landingClip;
         private InputAction moveAction, lookAction, jumpAction, clickAction, sprintAction, slideAction;
+        private InputAction aimAction;
         private Vector3 horizontalVelocity, wallNormal, vaultStart, vaultEnd, mantleStart, mantleEnd,
             standingCenter, cameraRestPosition;
         private Collider currentWall, blockedWall;
@@ -73,6 +75,7 @@ namespace Loathing
         private void Awake()
         {
             controller = GetComponent<CharacterController>();
+            weapon = GetComponent<PlayerWeapon>();
             standingHeight = controller.height;
             standingCenter = controller.center;
             if (cameraPivot != null)
@@ -87,7 +90,8 @@ namespace Loathing
                 .With("Left", "<Keyboard>/a").With("Right", "<Keyboard>/d");
             lookAction = new InputAction("Look", InputActionType.Value, "<Mouse>/delta");
             jumpAction = new InputAction("Jump", InputActionType.Button, "<Keyboard>/space");
-            clickAction = new InputAction("Capture Cursor", InputActionType.Button, "<Mouse>/leftButton");
+            clickAction = new InputAction("Capture Cursor or Fire", InputActionType.Button, "<Mouse>/leftButton");
+            aimAction = new InputAction("Aim", InputActionType.Button, "<Mouse>/rightButton");
             sprintAction = new InputAction("Sprint", InputActionType.Button, "<Keyboard>/leftShift");
             slideAction = new InputAction("Slide", InputActionType.Button, "<Keyboard>/leftCtrl");
             movementAudio = GetComponent<AudioSource>();
@@ -103,12 +107,14 @@ namespace Loathing
         {
             moveAction?.Enable(); lookAction?.Enable(); jumpAction?.Enable();
             clickAction?.Enable(); sprintAction?.Enable(); slideAction?.Enable();
+            aimAction?.Enable();
         }
 
         private void OnDisable()
         {
             moveAction?.Disable(); lookAction?.Disable(); jumpAction?.Disable();
             clickAction?.Disable(); sprintAction?.Disable(); slideAction?.Disable();
+            aimAction?.Disable();
             ReleaseCursor();
             if (controller != null && sliding && CanStand()) SetSliding(false);
         }
@@ -117,23 +123,51 @@ namespace Loathing
         {
             moveAction?.Dispose(); lookAction?.Dispose(); jumpAction?.Dispose();
             clickAction?.Dispose(); sprintAction?.Dispose(); slideAction?.Dispose();
+            aimAction?.Dispose();
             if (stepClip != null) Destroy(stepClip);
             if (landingClip != null) Destroy(landingClip);
         }
 
         private void OnApplicationFocus(bool focused) { if (!focused) ReleaseCursor(); }
-        private static void ReleaseCursor() { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
+        private void ReleaseCursor()
+        {
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+            if (weapon != null) weapon.SetAiming(false);
+        }
+
+        private bool HandleCombatInput()
+        {
+            // обработка ESC
+            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+            {
+                ReleaseCursor();
+                return false;
+            }
+
+            bool leftClick = clickAction.WasPressedThisFrame();
+            if (Cursor.lockState != CursorLockMode.Locked)
+            {
+                if (weapon != null) weapon.SetAiming(false);
+                if (leftClick)
+                {
+                    Cursor.lockState = CursorLockMode.Locked;
+                    Cursor.visible = false;
+                }
+                return false; // Первый щелчок только захватывает курсор.
+            }
+
+            if (weapon != null)
+                weapon.SetAiming(aimAction.IsPressed());
+
+            return leftClick;
+        }
 
         private void Update()
         {
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
-            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) ReleaseCursor();
-            else if (clickAction.WasPressedThisFrame())
-            {
-                Cursor.lockState = CursorLockMode.Locked;
-                Cursor.visible = false;
-            }
+            bool firePressed = HandleCombatInput();
             if (Cursor.lockState == CursorLockMode.Locked && cameraPivot != null)
             {
                 Vector2 look = lookAction.ReadValue<Vector2>() * lookSensitivity;
@@ -244,6 +278,8 @@ namespace Loathing
             }
             wasGrounded = controller.isGrounded;
             UpdateFeedback(dt);
+            if (firePressed && weapon != null)
+                weapon.TryFire(playerCamera);
         }
 
         private void SetSliding(bool active)
@@ -459,8 +495,9 @@ namespace Loathing
             if (playerCamera != null)
             {
                 float bonus = Mathf.Clamp01((speed - moveSpeed) / Mathf.Max(0.1f, sprintSpeed - moveSpeed));
-                playerCamera.fieldOfView = Mathf.Lerp(playerCamera.fieldOfView,
-                    cameraFov + bonus * sprintFieldOfViewBonus, dt * 5f);
+                float normalFov = cameraFov + bonus * sprintFieldOfViewBonus;
+                float targetFov = weapon != null ? weapon.GetTargetFieldOfView(normalFov) : normalFov;
+                playerCamera.fieldOfView = Mathf.Lerp(playerCamera.fieldOfView, targetFov, dt * 5f);
             }
             if (!wasGrounded || sliding || vaulting || mantling || speed < 1f)
             { stepTime = 0f; return; }
