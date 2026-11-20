@@ -15,6 +15,15 @@ namespace Loathing
         [SerializeField] private AudioClip enemyKilledSound;
         [SerializeField] private ParticleSystem impactEffect;
 
+        [SerializeField, Min(0.1f)] private float knifeRange = 2f;
+        [SerializeField, Min(1)] private int knifeDamage = 100;
+        [SerializeField, Min(0.1f)] private float knifeCooldown = 0.45f;
+
+        private const float ParkourWindow = 5f;
+        private float lastParkourTime = float.NegativeInfinity;
+        private float lastKnifeTime = float.NegativeInfinity;
+        private float rewardMessageUntil;
+        private string rewardMessage;
         private PlayerResources resources;
         private AudioSource weaponAudio;
         private bool aiming;
@@ -55,8 +64,27 @@ namespace Loathing
                 return;
 
             PlaySound(shotSound);
+            ResolveAttack(camera, shotRange, bodyDamage, false);
+        }
+
+        public void RecordParkour()
+        {
+            lastParkourTime = Time.time;
+        }
+
+        public void TryKnife(Camera camera)
+        {
+            if (!CanUseWeapon || camera == null || Time.time - lastKnifeTime < knifeCooldown)
+                return;
+
+            lastKnifeTime = Time.time;
+            ResolveAttack(camera, knifeRange, knifeDamage, true);
+        }
+
+        private void ResolveAttack(Camera camera, float range, int damage, bool knife)
+        {
             Ray ray = camera.ViewportPointToRay(new Vector3(0.5f, 0.5f));
-            RaycastHit[] hits = Physics.RaycastAll(camera.transform.position, ray.direction, shotRange,
+            RaycastHit[] hits = Physics.RaycastAll(camera.transform.position, ray.direction, range,
                 Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide);
 
             // RaycastAll не гарантирует порядок. Ищем ближайшую стену или зону противника.
@@ -83,7 +111,17 @@ namespace Loathing
 
             if (enemy != null)
             {
-                enemy.TakeHit(hitbox, bodyDamage, resources);
+                bool aggressive = knife || Time.time - lastParkourTime <= ParkourWindow;
+                int healthBefore = resources.Health;
+                int ammoBefore = resources.Ammo;
+                enemy.TakeHit(hitbox, damage, resources, aggressive, instantHeadshot: !knife);
+                if (enemy.Health == 0)
+                {
+                    string kind = aggressive ? "Aggressive elimination" : "Elimination";
+                    rewardMessage = $"{kind}  |  +{resources.Health - healthBefore} HP"
+                        + $"  +{resources.Ammo - ammoBefore} AMMO";
+                    rewardMessageUntil = Time.time + 2.5f;
+                }
                 PlaySound(enemy.Health == 0 ? enemyKilledSound : enemyHitSound);
             }
             else if (hitbox != null)
@@ -115,6 +153,10 @@ namespace Loathing
             const float length = 7f;
             const float thickness = 2f;
             Color originalColor = GUI.color;
+            if (Time.time < rewardMessageUntil)
+                GUI.Label(new Rect(24f, 24f, 420f, 24f), rewardMessage);
+            GUI.Label(new Rect(Screen.width - 102f, Screen.height - 42f, 90f, 24f), "F  Knife");
+            DrawKnifeSwing(x);
 
             DrawCrosshairLine(new Rect(x - gap - length, y - thickness * 0.5f, length, thickness));
             DrawCrosshairLine(new Rect(x + gap, y - thickness * 0.5f, length, thickness));
@@ -122,6 +164,24 @@ namespace Loathing
             DrawCrosshairLine(new Rect(x - thickness * 0.5f, y + gap, thickness, length));
 
             GUI.color = originalColor;
+        }
+
+        private void DrawKnifeSwing(float x)
+        {
+            float progress = (Time.time - lastKnifeTime) / 0.28f;
+            if (progress >= 1f)
+                return;
+
+            var pivot = new Vector2(x + Screen.width * 0.15f, Screen.height - 28f);
+            Matrix4x4 previousMatrix = GUI.matrix;
+            GUIUtility.RotateAroundPivot(Mathf.Lerp(72f, -50f, progress), pivot);
+            GUI.color = new Color(0.23f, 0.2f, 0.18f);
+            GUI.DrawTexture(new Rect(pivot.x - 6f, pivot.y - 38f, 12f, 48f), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(pivot.x - 14f, pivot.y - 43f, 28f, 6f), Texture2D.whiteTexture);
+            GUI.color = new Color(0.78f, 0.83f, 0.88f);
+            GUI.DrawTexture(new Rect(pivot.x - 5f, pivot.y - 103f, 10f, 60f), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(pivot.x - 2f, pivot.y - 110f, 7f, 7f), Texture2D.whiteTexture);
+            GUI.matrix = previousMatrix;
         }
 
         private static void DrawCrosshairLine(Rect line)

@@ -61,7 +61,7 @@ namespace Loathing
         private AudioSource movementAudio;
         private AudioClip stepClip, landingClip;
         private InputAction moveAction, lookAction, jumpAction, clickAction, sprintAction, slideAction;
-        private InputAction aimAction;
+        private InputAction aimAction, knifeAction;
         private Vector3 horizontalVelocity, wallNormal, vaultStart, vaultEnd, mantleStart, mantleEnd,
             standingCenter, cameraRestPosition;
         private Collider currentWall, blockedWall;
@@ -94,6 +94,7 @@ namespace Loathing
             aimAction = new InputAction("Aim", InputActionType.Button, "<Mouse>/rightButton");
             sprintAction = new InputAction("Sprint", InputActionType.Button, "<Keyboard>/leftShift");
             slideAction = new InputAction("Slide", InputActionType.Button, "<Keyboard>/leftCtrl");
+            knifeAction = new InputAction("Knife", InputActionType.Button, "<Keyboard>/f");
             movementAudio = GetComponent<AudioSource>();
             if (movementAudio == null) movementAudio = gameObject.AddComponent<AudioSource>();
             movementAudio.playOnAwake = false;
@@ -108,6 +109,7 @@ namespace Loathing
             moveAction?.Enable(); lookAction?.Enable(); jumpAction?.Enable();
             clickAction?.Enable(); sprintAction?.Enable(); slideAction?.Enable();
             aimAction?.Enable();
+            knifeAction?.Enable();
         }
 
         private void OnDisable()
@@ -115,6 +117,7 @@ namespace Loathing
             moveAction?.Disable(); lookAction?.Disable(); jumpAction?.Disable();
             clickAction?.Disable(); sprintAction?.Disable(); slideAction?.Disable();
             aimAction?.Disable();
+            knifeAction?.Disable();
             ReleaseCursor();
             if (controller != null && sliding && CanStand()) SetSliding(false);
         }
@@ -124,6 +127,7 @@ namespace Loathing
             moveAction?.Dispose(); lookAction?.Dispose(); jumpAction?.Dispose();
             clickAction?.Dispose(); sprintAction?.Dispose(); slideAction?.Dispose();
             aimAction?.Dispose();
+            knifeAction?.Dispose();
             if (stepClip != null) Destroy(stepClip);
             if (landingClip != null) Destroy(landingClip);
         }
@@ -167,6 +171,7 @@ namespace Loathing
         {
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
+            bool cursorWasLocked = Cursor.lockState == CursorLockMode.Locked;
             bool firePressed = HandleCombatInput();
             if (Cursor.lockState == CursorLockMode.Locked && cameraPivot != null)
             {
@@ -278,7 +283,11 @@ namespace Loathing
             }
             wasGrounded = controller.isGrounded;
             UpdateFeedback(dt);
-            if (firePressed && weapon != null)
+            if (weapon == null)
+                return;
+            if (cursorWasLocked && knifeAction.WasPressedThisFrame())
+                weapon.TryKnife(playerCamera);
+            else if (firePressed)
                 weapon.TryFire(playerCamera);
         }
 
@@ -286,7 +295,12 @@ namespace Loathing
         {
             if (active == sliding || (!active && !CanStand())) return;
             sliding = active;
-            if (active) slideTime = 0f;
+            if (active)
+            {
+                slideTime = 0f;
+                if (horizontalVelocity.magnitude >= minimumSlideSpeed)
+                    weapon?.RecordParkour();
+            }
             float height = active ? Mathf.Min(Mathf.Max(slideHeight, controller.radius * 2f), standingHeight)
                 : standingHeight;
             controller.height = height;
@@ -365,6 +379,7 @@ namespace Loathing
             if ((target - transform.position).sqrMagnitude > 0.16f || progress >= 1f)
             {
                 vaulting = false;
+                weapon?.RecordParkour();
                 verticalVelocity = -2f;
             }
         }
@@ -429,6 +444,7 @@ namespace Loathing
             if ((target - transform.position).sqrMagnitude > 0.16f || progress >= 1f)
             {
                 mantling = false;
+                weapon?.RecordParkour();
                 verticalVelocity = -2f;
             }
         }
@@ -468,6 +484,7 @@ namespace Loathing
 
         private void StopWallRun()
         {
+            weapon?.RecordParkour();
             blockedWall = currentWall;
             currentWall = null;
             wallRunning = false;
