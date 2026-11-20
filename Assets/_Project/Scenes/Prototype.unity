@@ -266,6 +266,9 @@ MonoBehaviour:
   enemyHitSound: {fileID: 8300000, guid: 187df138b54e145988d1ad66ddd97bc8, type: 3}
   enemyKilledSound: {fileID: 8300000, guid: 5b9e05f70ece44899a1bd562f2905ed2, type: 3}
   impactEffect: {fileID: 741213465258913405, guid: 0e7414f3fd2b0405aa0ca248b6017347, type: 3}
+  knifeRange: 2
+  knifeDamage: 100
+  knifeCooldown: 0.45
 --- !u!114 &1007
 MonoBehaviour:
   m_ObjectHideFlags: 0
