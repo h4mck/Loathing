@@ -527,6 +527,8 @@ namespace Loathing
                 return false;
             if (hit.collider == blockedWall || hit.collider.transform.IsChildOf(transform)
                 || Mathf.Abs(hit.normal.y) > 0.2f) return false;
+            var restriction = hit.collider.GetComponentInParent<DisableWallRun>();
+            if (restriction != null && restriction.isActiveAndEnabled) return false;
             // На подъёме после отталкивания можно сразу поймать встречную стену.
             if (verticalVelocity > 0.5f && Vector3.Dot(wallNormal, hit.normal) > -0.5f) return false;
             Vector3 tangent = Vector3.ProjectOnPlane(horizontalVelocity, hit.normal);
