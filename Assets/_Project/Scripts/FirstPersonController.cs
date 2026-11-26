@@ -17,7 +17,11 @@ namespace Loathing
         [SerializeField, Min(0f)] private float groundAcceleration = 22f;
         [SerializeField, Min(0f)] private float groundDeceleration = 16f;
         [SerializeField, Min(0f)] private float airAcceleration = 3f;
+
+        [Header("Fall Damage")]
         [SerializeField, Min(0f)] private float fallRespawnDistance;
+        [SerializeField, Min(0f)] private float safeLandingSpeed = 12f;
+        [SerializeField, Min(0f)] private float fallDamagePerSpeed;
 
         [Header("Slide")]
         [SerializeField, Min(0.5f)] private float slideHeight = 1.1f;
@@ -59,6 +63,7 @@ namespace Loathing
         private CharacterController controller;
         private Camera playerCamera;
         private PlayerWeapon weapon;
+        private PlayerResources resources;
         private AudioSource movementAudio;
         private AudioClip stepClip, landingClip;
         private InputAction moveAction, lookAction, jumpAction, clickAction, sprintAction, slideAction;
@@ -80,6 +85,7 @@ namespace Loathing
         {
             controller = GetComponent<CharacterController>();
             weapon = GetComponent<PlayerWeapon>();
+            resources = GetComponent<PlayerResources>();
             standingHeight = controller.height;
             standingCenter = controller.center;
             spawnPose = new Pose(transform.position, transform.rotation);
@@ -285,6 +291,12 @@ namespace Loathing
             bool landed = !wasGrounded && controller.isGrounded;
             if (landed)
             {
+                float excessSpeed = Mathf.Max(0f, -verticalVelocity - safeLandingSpeed);
+                if (ApplyFallDamage(Mathf.CeilToInt(excessSpeed * fallDamagePerSpeed)))
+                {
+                    RespawnAtStart();
+                    return;
+                }
                 landingDrop = landingCameraDrop;
                 PlaySound(landingClip, 1f);
                 if (slideQueuedInAir && slideAction.IsPressed() && !sliding)
@@ -299,6 +311,19 @@ namespace Loathing
                 weapon.TryKnife(playerCamera);
             else if (firePressed)
                 weapon.TryFire(playerCamera);
+        }
+
+        private bool ApplyFallDamage(int damage)
+        {
+            if (damage <= 0 || resources == null || resources.IsDefeated)
+                return false;
+
+            resources.TakeDamage(damage);
+            if (!resources.IsDefeated)
+                return false;
+
+            resources.ResetForRespawn();
+            return true;
         }
 
         private void RespawnAtStart()

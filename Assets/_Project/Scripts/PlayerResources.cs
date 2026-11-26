@@ -26,9 +26,15 @@ namespace Loathing
 
         private void Awake()
         {
+            ResetForRespawn();
+        }
+
+        public void ResetForRespawn()
+        {
             // Попытка начинается с полным здоровьем и заданным запасом патронов.
             Health = MaxHealth;
             Ammo = Mathf.Clamp(startingAmmo, 0, MaxAmmo);
+            ResourcesChanged?.Invoke();
         }
 
         public void TakeDamage(int amount)
