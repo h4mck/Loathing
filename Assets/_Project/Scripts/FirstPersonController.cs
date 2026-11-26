@@ -17,6 +17,7 @@ namespace Loathing
         [SerializeField, Min(0f)] private float groundAcceleration = 22f;
         [SerializeField, Min(0f)] private float groundDeceleration = 16f;
         [SerializeField, Min(0f)] private float airAcceleration = 3f;
+        [SerializeField, Min(0f)] private float fallRespawnDistance;
 
         [Header("Slide")]
         [SerializeField, Min(0.5f)] private float slideHeight = 1.1f;
@@ -66,6 +67,9 @@ namespace Loathing
             standingCenter, cameraRestPosition;
         private Collider currentWall, blockedWall;
         private readonly Collider[] clearanceHits = new Collider[32];
+        private Pose spawnPose;
+        // Касание опоры под ногами не должно блокировать приземление.
+        private const float LandingClearanceOffset = 0.02f;
         private float standingHeight, cameraFov, pitch, verticalVelocity, slideTime, wallTime, vaultTime,
             mantleTime, landingDrop, stepTime;
         private int wallSide;
@@ -78,6 +82,7 @@ namespace Loathing
             weapon = GetComponent<PlayerWeapon>();
             standingHeight = controller.height;
             standingCenter = controller.center;
+            spawnPose = new Pose(transform.position, transform.rotation);
             if (cameraPivot != null)
             {
                 cameraRestPosition = cameraPivot.localPosition;
@@ -171,6 +176,11 @@ namespace Loathing
         {
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
+            if (fallRespawnDistance > 0f && FeetY < spawnPose.position.y - fallRespawnDistance)
+            {
+                RespawnAtStart();
+                return;
+            }
             bool cursorWasLocked = Cursor.lockState == CursorLockMode.Locked;
             bool firePressed = HandleCombatInput();
             if (Cursor.lockState == CursorLockMode.Locked && cameraPivot != null)
@@ -291,6 +301,32 @@ namespace Loathing
                 weapon.TryFire(playerCamera);
         }
 
+        private void RespawnAtStart()
+        {
+            controller.enabled = false;
+            transform.SetPositionAndRotation(spawnPose.position, spawnPose.rotation);
+            controller.height = standingHeight;
+            controller.center = standingCenter;
+            controller.enabled = true;
+
+            horizontalVelocity = Vector3.zero;
+            verticalVelocity = -2f;
+            sliding = wallRunning = vaulting = mantling = slideQueuedInAir = false;
+            currentWall = blockedWall = null;
+            wallSide = 0;
+            pitch = landingDrop = stepTime = 0f;
+            controller.Move(Vector3.down * controller.skinWidth);
+            wasGrounded = controller.isGrounded;
+
+            if (cameraPivot != null)
+            {
+                cameraPivot.localPosition = cameraRestPosition;
+                cameraPivot.localRotation = Quaternion.identity;
+            }
+            if (playerCamera != null) playerCamera.fieldOfView = cameraFov;
+            weapon?.SetAiming(false);
+        }
+
         private void SetSliding(bool active)
         {
             if (active == sliding || (!active && !CanStand())) return;
@@ -358,7 +394,8 @@ namespace Loathing
             Vector3 destination = new Vector3(landing.point.x,
                 landing.point.y - standingCenter.y + standingHeight * 0.5f, landing.point.z);
             float radius = controller.radius * 0.95f;
-            Vector3 bottom = destination + standingCenter + Vector3.down * (standingHeight * 0.5f - radius);
+            Vector3 bottom = destination + standingCenter
+                + Vector3.down * (standingHeight * 0.5f - radius - LandingClearanceOffset);
             Vector3 capsuleTop = destination + standingCenter + Vector3.up * (standingHeight * 0.5f - radius);
             if (!CapsuleIsFree(bottom, capsuleTop, radius)) return false;
             vaultStart = transform.position;
@@ -414,7 +451,8 @@ namespace Loathing
             Vector3 destination = new Vector3(landing.x,
                 support.point.y - standingCenter.y + standingHeight * 0.5f, landing.z);
             float radius = controller.radius * 0.95f;
-            Vector3 bottom = destination + standingCenter + Vector3.down * (standingHeight * 0.5f - radius);
+            Vector3 bottom = destination + standingCenter
+                + Vector3.down * (standingHeight * 0.5f - radius - LandingClearanceOffset);
             Vector3 capsuleTop = destination + standingCenter + Vector3.up * (standingHeight * 0.5f - radius);
             if (!CapsuleIsFree(bottom, capsuleTop, radius)) return false;
 
@@ -451,7 +489,8 @@ namespace Loathing
 
         private void TryStartWallRun()
         {
-            if (horizontalVelocity.magnitude < minimumWallRunSpeed || verticalVelocity > 0.5f) return;
+            if (horizontalVelocity.magnitude < minimumWallRunSpeed
+                || (verticalVelocity > 0.5f && blockedWall == null)) return;
             if (TryFindWall(-1, out RaycastHit left)) StartWallRun(left, -1);
             else if (TryFindWall(1, out RaycastHit right)) StartWallRun(right, 1);
         }
@@ -463,6 +502,8 @@ namespace Loathing
                 return false;
             if (hit.collider == blockedWall || hit.collider.transform.IsChildOf(transform)
                 || Mathf.Abs(hit.normal.y) > 0.2f) return false;
+            // На подъёме после отталкивания можно сразу поймать встречную стену.
+            if (verticalVelocity > 0.5f && Vector3.Dot(wallNormal, hit.normal) > -0.5f) return false;
             Vector3 tangent = Vector3.ProjectOnPlane(horizontalVelocity, hit.normal);
             return tangent.magnitude >= minimumWallRunSpeed * 0.7f && Vector3.Dot(tangent, transform.forward) > 0f;
         }
@@ -474,7 +515,7 @@ namespace Loathing
             wallNormal = hit.normal;
             wallSide = side;
             wallTime = 0f;
-            verticalVelocity = Mathf.Max(verticalVelocity, -1f);
+            verticalVelocity = Mathf.Clamp(verticalVelocity, -1f, 0.5f);
         }
 
         private bool WallStillValid()
