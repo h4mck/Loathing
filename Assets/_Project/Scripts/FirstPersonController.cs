@@ -72,7 +72,9 @@ namespace Loathing
             standingCenter, cameraRestPosition;
         private Collider currentWall, blockedWall;
         private readonly Collider[] clearanceHits = new Collider[32];
-        private Pose spawnPose;
+        private Pose checkpointPose;
+        private float fallLimit;
+        private bool ridingElevator;
         // Касание опоры под ногами не должно блокировать приземление.
         private const float LandingClearanceOffset = 0.02f;
         private float standingHeight, cameraFov, pitch, verticalVelocity, slideTime, wallTime, vaultTime,
@@ -88,7 +90,8 @@ namespace Loathing
             resources = GetComponent<PlayerResources>();
             standingHeight = controller.height;
             standingCenter = controller.center;
-            spawnPose = new Pose(transform.position, transform.rotation);
+            checkpointPose = new Pose(transform.position, transform.rotation);
+            fallLimit = transform.position.y - fallRespawnDistance;
             if (cameraPivot != null)
             {
                 cameraRestPosition = cameraPivot.localPosition;
@@ -181,10 +184,10 @@ namespace Loathing
         private void Update()
         {
             float dt = Time.deltaTime;
-            if (dt <= 0f) return;
-            if (fallRespawnDistance > 0f && FeetY < spawnPose.position.y - fallRespawnDistance)
+            if (dt <= 0f || ridingElevator) return;
+            if (fallRespawnDistance > 0f && FeetY < fallLimit)
             {
-                RespawnAtStart();
+                RespawnAtCheckpoint();
                 return;
             }
             bool cursorWasLocked = Cursor.lockState == CursorLockMode.Locked;
@@ -294,7 +297,7 @@ namespace Loathing
                 float excessSpeed = Mathf.Max(0f, -verticalVelocity - safeLandingSpeed);
                 if (ApplyFallDamage(Mathf.CeilToInt(excessSpeed * fallDamagePerSpeed)))
                 {
-                    RespawnAtStart();
+                    RespawnAtCheckpoint();
                     return;
                 }
                 landingDrop = landingCameraDrop;
@@ -326,10 +329,30 @@ namespace Loathing
             return true;
         }
 
-        private void RespawnAtStart()
+        public void BeginElevatorRide()
+        {
+            ridingElevator = true;
+            controller.enabled = false;
+            weapon?.SetAiming(false);
+        }
+
+        public void SetElevatorShake(float angle)
+        {
+            if (cameraPivot != null)
+                cameraPivot.localRotation = Quaternion.Euler(pitch, 0f, angle);
+        }
+
+        public void ArriveAtElevatorCheckpoint(Transform checkpoint)
+        {
+            checkpointPose = new Pose(checkpoint.position, checkpoint.rotation);
+            ridingElevator = false;
+            RespawnAtCheckpoint();
+        }
+
+        private void RespawnAtCheckpoint()
         {
             controller.enabled = false;
-            transform.SetPositionAndRotation(spawnPose.position, spawnPose.rotation);
+            transform.SetPositionAndRotation(checkpointPose.position, checkpointPose.rotation);
             controller.height = standingHeight;
             controller.center = standingCenter;
             controller.enabled = true;
