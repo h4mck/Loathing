@@ -19,7 +19,7 @@ namespace Loathing
         [SerializeField, Min(1)] private int knifeDamage = 100;
         [SerializeField, Min(0.1f)] private float knifeCooldown = 0.45f;
 
-        private const float ParkourWindow = 5f;
+        private const float ParkourWindow = 2.5f;
         private float lastParkourTime = float.NegativeInfinity;
         private float lastKnifeTime = float.NegativeInfinity;
         private float rewardMessageUntil;
