@@ -15,6 +15,19 @@ namespace Loathing
         [SerializeField] private Collider bodyHitbox;
         [SerializeField] private Collider headHitbox;
 
+        [SerializeField] private bool isHelipadBoss;
+
+        private const float HelipadHalfWidth = 16f;
+        private const float HelipadHeightTolerance = 5f;
+
+        private bool IsOnHelipad(Vector3 position)
+        {
+            Vector3 offset = position - transform.position;
+            return Mathf.Abs(offset.x) <= HelipadHalfWidth
+                && Mathf.Abs(offset.z) <= HelipadHalfWidth
+                && offset.y >= -0.5f && offset.y <= HelipadHeightTolerance;
+        }
+
         private float nextAttackTime;
         private float visibleSince = -1f;
 
@@ -42,7 +55,12 @@ namespace Loathing
                 return;
 
             // Точное попадание в голову сразу устраняет этого противника.
-            Health = instantHeadshot && hitbox == headHitbox ? 0 : Mathf.Max(0, Health - bodyDamage);
+            if (isHelipadBoss && (attacker == null || !IsOnHelipad(attacker.transform.position)))
+                return;
+
+            bool headshot = instantHeadshot && hitbox == headHitbox;
+            int damage = isHelipadBoss && headshot ? bodyDamage * 2 : bodyDamage;
+            Health = headshot && !isHelipadBoss ? 0 : Mathf.Max(0, Health - damage);
             if (Health == 0)
             {
                 // Сначала фиксируем устранение. Повторный TakeHit завершится в начале метода.
@@ -50,6 +68,23 @@ namespace Loathing
                 if (attacker != null)
                     attacker.GrantEliminationReward(aggressive);
             }
+        }
+
+        private void OnGUI()
+        {
+            if (!isHelipadBoss || target == null || target.IsDefeated
+                || !IsOnHelipad(target.transform.position) || Event.current.type != EventType.Repaint)
+                return;
+
+            float width = Mathf.Min(320f, Screen.width * 0.65f);
+            float left = (Screen.width - width) * 0.5f;
+            GUI.Box(new Rect(left, 18f, width, 42f), $"Helipad Boss   {Health} / {maxHealth}");
+            Color previousColor = GUI.color;
+            GUI.color = Health <= maxHealth / 2
+                ? new Color(1f, 0.43f, 0.16f) : new Color(0.75f, 0.15f, 0.23f);
+            GUI.DrawTexture(new Rect(left + 8f, 42f,
+                (width - 16f) * Health / maxHealth, 9f), Texture2D.whiteTexture);
+            GUI.color = previousColor;
         }
 
         private void Update()
@@ -63,7 +98,8 @@ namespace Loathing
 
             Vector3 origin = attackOrigin.position;
             Vector3 targetPosition = target.transform.position;
-            if (Vector3.Distance(origin, targetPosition) > attackRange)
+            if ((isHelipadBoss && !IsOnHelipad(targetPosition))
+                || Vector3.Distance(origin, targetPosition) > attackRange)
             {
                 visibleSince = -1f;
                 return;
@@ -84,7 +120,8 @@ namespace Loathing
             if (Time.time - visibleSince < detectionDelay || Time.time < nextAttackTime)
                 return;
 
-            nextAttackTime = Time.time + attackInterval;
+            bool secondPhase = isHelipadBoss && Health <= maxHealth / 2;
+            nextAttackTime = Time.time + attackInterval * (secondPhase ? 0.6f : 1f);
             target.TakeDamage(attackDamage);
         }
     }
