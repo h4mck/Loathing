@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Loathing
@@ -8,6 +9,8 @@ namespace Loathing
     {
         [SerializeField, Min(0.1f)] private float shotRange = 100f;
         [SerializeField, Min(1)] private int bodyDamage = 34;
+        [SerializeField, Min(1f)] private float bulletSpeed = 120f;
+        [SerializeField, Min(0f)] private float bulletGravity = 10f;
         [SerializeField, Range(1f, 179f)] private float aimFieldOfView = 42f;
         [SerializeField] private AudioClip shotSound;
         [SerializeField] private AudioClip surfaceSound;
@@ -20,6 +23,16 @@ namespace Loathing
         [SerializeField, Min(0.1f)] private float knifeCooldown = 0.45f;
 
         private const float ParkourWindow = 2.5f;
+        private struct Bullet
+        {
+            public Vector3 Position;
+            public Vector3 Velocity;
+            public float RemainingRange;
+            public bool Aggressive;
+        }
+
+        private readonly List<Bullet> bullets = new();
+        private readonly RaycastHit[] attackHits = new RaycastHit[16];
         private float lastParkourTime = float.NegativeInfinity;
         private float lastKnifeTime = float.NegativeInfinity;
         private float rewardMessageUntil;
@@ -45,6 +58,7 @@ namespace Loathing
         private void OnDisable()
         {
             aiming = false;
+            bullets.Clear();
         }
 
         public void SetAiming(bool active)
@@ -57,14 +71,49 @@ namespace Loathing
             return IsAiming ? Mathf.Min(aimFieldOfView, normalFieldOfView) : normalFieldOfView;
         }
 
-        public void TryFire(Camera camera)
+        public bool TryFire(Camera camera)
         {
             // Патрон списывается до проверки попадания, поэтому промах тоже стоит один патрон.
             if (!CanUseWeapon || camera == null || !resources.TrySpendAmmo())
-                return;
+                return false;
 
             PlaySound(shotSound);
-            ResolveAttack(camera, shotRange, bodyDamage, false);
+            Vector3 direction = camera.ViewportPointToRay(new Vector3(0.5f, 0.5f)).direction;
+            bullets.Add(new Bullet
+            {
+                Position = camera.transform.position,
+                Velocity = direction * bulletSpeed,
+                RemainingRange = shotRange,
+                Aggressive = Time.time - lastParkourTime <= ParkourWindow
+            });
+            return true;
+        }
+
+        private void FixedUpdate()
+        {
+            float dt = Time.fixedDeltaTime;
+            Vector3 acceleration = Vector3.down * bulletGravity;
+            for (int i = 0; i < bullets.Count;)
+            {
+                Bullet bullet = bullets[i];
+                Vector3 displacement = (bullet.Velocity + acceleration * (0.5f * dt)) * dt;
+                Vector3 direction = displacement.normalized;
+                float distance = Mathf.Min(displacement.magnitude, bullet.RemainingRange);
+
+                // Проверяем весь путь за шаг, чтобы быстрая пуля не прошла сквозь тонкую стену.
+                if (ResolveAttack(bullet.Position, direction, distance, bodyDamage,
+                    knife: false, aggressive: bullet.Aggressive) || distance >= bullet.RemainingRange)
+                {
+                    bullets.RemoveAt(i);
+                    continue;
+                }
+
+                bullet.Position += direction * distance;
+                bullet.Velocity += acceleration * dt;
+                bullet.RemainingRange -= distance;
+                bullets[i] = bullet;
+                i++;
+            }
         }
 
         public void RecordParkour()
@@ -78,22 +127,30 @@ namespace Loathing
                 return;
 
             lastKnifeTime = Time.time;
-            ResolveAttack(camera, knifeRange, knifeDamage, true);
+            Vector3 direction = camera.ViewportPointToRay(new Vector3(0.5f, 0.5f)).direction;
+            ResolveAttack(camera.transform.position, direction, knifeRange, knifeDamage, knife: true, aggressive: true);
         }
 
-        private void ResolveAttack(Camera camera, float range, int damage, bool knife)
+        private bool ResolveAttack(Vector3 origin, Vector3 direction, float range, int damage, bool knife, bool aggressive)
         {
-            Ray ray = camera.ViewportPointToRay(new Vector3(0.5f, 0.5f));
-            RaycastHit[] hits = Physics.RaycastAll(camera.transform.position, ray.direction, range,
+            int hitCount = Physics.RaycastNonAlloc(origin, direction, attackHits, range,
                 Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide);
+            RaycastHit[] hits = attackHits;
+            if (hitCount == attackHits.Length)
+            {
+                hits = Physics.RaycastAll(origin, direction, range,
+                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide);
+                hitCount = hits.Length;
+            }
 
-            // RaycastAll не гарантирует порядок. Ищем ближайшую стену или зону противника.
+            // Результаты не отсортированы. Ищем ближайшую стену или зону противника.
             float nearestDistance = float.PositiveInfinity;
             StationaryEnemy enemy = null;
             Collider hitbox = null;
             RaycastHit nearestHit = default;
-            foreach (RaycastHit hit in hits)
+            for (int i = 0; i < hitCount; i++)
             {
+                RaycastHit hit = hits[i];
                 Collider collider = hit.collider;
                 if (hit.distance >= nearestDistance || collider.transform.IsChildOf(transform))
                     continue;
@@ -111,7 +168,6 @@ namespace Loathing
 
             if (enemy != null)
             {
-                bool aggressive = knife || Time.time - lastParkourTime <= ParkourWindow;
                 int healthBefore = resources.Health;
                 int ammoBefore = resources.Ammo;
                 enemy.TakeHit(hitbox, damage, resources, aggressive, instantHeadshot: !knife, melee: knife);
@@ -133,6 +189,7 @@ namespace Loathing
             if (hitbox != null && impactEffect != null)
                 Instantiate(impactEffect, nearestHit.point + nearestHit.normal * 0.02f,
                     Quaternion.LookRotation(nearestHit.normal));
+            return hitbox != null;
         }
 
         private void PlaySound(AudioClip clip)

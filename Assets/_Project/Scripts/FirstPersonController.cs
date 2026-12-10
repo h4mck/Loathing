@@ -60,6 +60,12 @@ namespace Loathing
         [SerializeField, Min(0f)] private float landingCameraDrop = 0.09f;
         [SerializeField, Range(0f, 1f)] private float movementSoundVolume = 0.08f;
 
+        [Header("Weapon Recoil")]
+        [SerializeField, Min(0f)] private float hipRecoil = 1.5f;
+        [SerializeField, Min(0f)] private float aimedRecoil = 0.75f;
+        [SerializeField, Min(0f)] private float maximumRecoil = 4.5f;
+        [SerializeField, Min(0.1f)] private float recoilReturnSpeed = 9f;
+
         private CharacterController controller;
         private Camera playerCamera;
         private PlayerWeapon weapon;
@@ -73,6 +79,8 @@ namespace Loathing
         private Collider currentWall, blockedWall;
         private readonly Collider[] clearanceHits = new Collider[32];
         private Pose checkpointPose;
+        private Quaternion cameraLookRotation;
+        private float recoilPitch;
         private float fallLimit;
         private bool ridingElevator;
         // Касание опоры под ногами не должно блокировать приземление.
@@ -95,6 +103,7 @@ namespace Loathing
             if (cameraPivot != null)
             {
                 cameraRestPosition = cameraPivot.localPosition;
+                cameraLookRotation = cameraPivot.localRotation;
                 playerCamera = cameraPivot.GetComponent<Camera>();
                 if (playerCamera != null) cameraFov = playerCamera.fieldOfView;
             }
@@ -312,8 +321,11 @@ namespace Loathing
                 return;
             if (cursorWasLocked && knifeAction.WasPressedThisFrame())
                 weapon.TryKnife(playerCamera);
-            else if (firePressed)
-                weapon.TryFire(playerCamera);
+            else if (firePressed && weapon.TryFire(playerCamera))
+            {
+                recoilPitch = Mathf.Min(maximumRecoil, recoilPitch + (weapon.IsAiming ? aimedRecoil : hipRecoil));
+                ApplyCameraRotation();
+            }
         }
 
         private bool ApplyFallDamage(int damage)
@@ -362,7 +374,8 @@ namespace Loathing
             sliding = wallRunning = vaulting = mantling = slideQueuedInAir = false;
             currentWall = blockedWall = null;
             wallSide = 0;
-            pitch = landingDrop = stepTime = 0f;
+            pitch = landingDrop = stepTime = recoilPitch = 0f;
+            cameraLookRotation = Quaternion.identity;
             controller.Move(Vector3.down * controller.skinWidth);
             wasGrounded = controller.isGrounded;
 
@@ -582,6 +595,11 @@ namespace Loathing
             wallSide = 0;
         }
 
+        private void ApplyCameraRotation()
+        {
+            cameraPivot.localRotation = cameraLookRotation * Quaternion.Euler(-recoilPitch, 0f, 0f);
+        }
+
         private void UpdateFeedback(float dt)
         {
             float speed = horizontalVelocity.magnitude;
@@ -596,9 +614,11 @@ namespace Loathing
                     ? Mathf.Sin(Time.time * (9f + speed)) * Mathf.Min(speed / sprintSpeed, 1f) * 0.015f : 0f;
                 cameraPivot.localPosition = Vector3.Lerp(cameraPivot.localPosition,
                     new Vector3(cameraRestPosition.x, targetY + bob - landingDrop, cameraRestPosition.z), dt * 12f);
-                cameraPivot.localRotation = Quaternion.Slerp(cameraPivot.localRotation,
+                cameraLookRotation = Quaternion.Slerp(cameraLookRotation,
                     Quaternion.Euler(pitch + mantleArc * 6f, 0f,
                         wallRunning ? wallSide * wallRunCameraTilt : 0f), dt * 10f);
+                recoilPitch = Mathf.MoveTowards(recoilPitch, 0f, recoilReturnSpeed * dt);
+                ApplyCameraRotation();
             }
             if (playerCamera != null)
             {
