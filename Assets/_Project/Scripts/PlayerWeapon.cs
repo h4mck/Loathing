@@ -114,7 +114,7 @@ namespace Loathing
                 bool aggressive = knife || Time.time - lastParkourTime <= ParkourWindow;
                 int healthBefore = resources.Health;
                 int ammoBefore = resources.Ammo;
-                enemy.TakeHit(hitbox, damage, resources, aggressive, instantHeadshot: !knife);
+                enemy.TakeHit(hitbox, damage, resources, aggressive, instantHeadshot: !knife, melee: knife);
                 if (enemy.Health == 0)
                 {
                     string kind = aggressive ? "Aggressive elimination" : "Elimination";
