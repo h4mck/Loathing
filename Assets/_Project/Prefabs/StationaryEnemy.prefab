@@ -48,13 +48,14 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   target: {fileID: 0}
   attackOrigin: {fileID: 5021}
-  attackRange: 6
+  attackRange: 8.4
   detectionDelay: 1
-  attackInterval: 1.5
+  attackInterval: 1.8
   attackDamage: 8
   maxHealth: 100
   bodyHitbox: {fileID: 5014}
   headHitbox: {fileID: 5024}
+  isHelipadBoss: 0
 --- !u!1 &5010
 GameObject:
   m_ObjectHideFlags: 0
