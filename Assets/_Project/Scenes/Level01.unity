@@ -102540,7 +102540,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5002, guid: cc8add30192e4f4dbb197fd525a0afc7, type: 3}
       propertyPath: attackRange
-      value: 24
+      value: 33.6
       objectReference: {fileID: 0}
     - target: {fileID: 5002, guid: cc8add30192e4f4dbb197fd525a0afc7, type: 3}
       propertyPath: attackDamage
@@ -102552,7 +102552,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5002, guid: cc8add30192e4f4dbb197fd525a0afc7, type: 3}
       propertyPath: attackInterval
-      value: 1.6
+      value: 1.92
       objectReference: {fileID: 0}
     - target: {fileID: 5002, guid: cc8add30192e4f4dbb197fd525a0afc7, type: 3}
       propertyPath: detectionDelay
